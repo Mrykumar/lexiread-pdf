@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>LexiRead PDF — Mobile App</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --bg-outer: #e2e8f0;
+      --bg-app: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-paper: #fcfbf7;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border-color: #e2e8f0;
+      --accent: #4f46e5;
+    }
+    body.theme-sepia {
+      --bg-outer: #dfd2bc;
+      --bg-app: #efe6d5;
+      --bg-surface: #f7f0e2;
+      --bg-paper: #fbf5e9;
+      --text-main: #433422;
+      --text-muted: #7c674f;
+      --border-color: #dfd2bc;
+      --accent: #b45309;
+    }
+    body.theme-dark {
+      --bg-outer: #020617;
+      --bg-app: #0f172a;
+      --bg-surface: #1e293b;
+      --bg-paper: #162032;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --border-color: #334155;
+      --accent: #818cf8;
+    }
+
+    body {
+      background-color: var(--bg-outer);
+      color: var(--text-main);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .app-shell {
+      background-color: var(--bg-app);
+    }
+    .surface {
+      background-color: var(--bg-surface);
+      border-color: var(--border-color);
+    }
+    .paper-surface {
+      background-color: var(--bg-paper);
+      border-color: var(--border-color);
+    }
+
+    /* PDF.js Text Layer */
+    .pdf-page-wrapper {
+      position: relative;
+      margin: 0 auto 1rem auto;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+      background: #ffffff;
+      border-radius: 0.5rem;
+      overflow: hidden;
+    }
+    .pdf-page-wrapper canvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+    .textLayer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      overflow: hidden;
+      opacity: 0.28;
+      line-height: 1.0;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .textLayer span {
+      color: transparent;
+      position: absolute;
+      white-space: pre;
+      cursor: text;
+      transform-origin: 0% 0%;
+    }
+    .textLayer ::selection {
+      background: rgba(79, 70, 229, 0.45);
+      color: transparent;
+    }
+
+    /* Tap-friendly clickable words in Text Mode */
+    .word-token {
+      cursor: pointer;
+      border-radius: 4px;
+      padding: 1px 2px;
+      transition: background-color 0.15s ease;
+    }
+    .word-token:active,
+    .word-token:hover {
+      background-color: rgba(79, 70, 229, 0.16);
+    }
+    .word-token.active-word {
+      background-color: rgba(79, 70, 229, 0.26);
+      outline: 2px solid rgba(79, 70, 229, 0.5);
+    }
+
+    /* Mobile Bottom Sheet slide-up animation */
+    @keyframes slideUpSheet {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .sheet-animate {
+      animation: slideUpSheet 0.2s ease-out;
+    }
+
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center sm:p-4 overflow-x-hidden">
+
+  <!-- Mobile App Shell (Full screen on phones, sleek phone frame on desktop) -->
+  <div class="app-shell w-full max-w-[440px] h-screen sm:h-[840px] sm:max-h-[92vh] sm:rounded-[2rem] sm:border sm:border-slate-300/80 dark:sm:border-slate-700 sm:shadow-2xl flex flex-col overflow-hidden relative">
+
+    <!-- Mobile App Top Bar -->
+    <header class="surface border-b px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-20">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="book-open-check" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm font-bold leading-tight truncate">LexiRead</h1>
+          <p id="docTitle" class="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[140px]">Sample: Curiosity.pdf</p>
+        </div>
+        <span id="sampleBadge" class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-bold shrink-0">Sample</span>
+      </div>
+
+      <!-- Compact App Actions -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <label for="pdfFileInput" title="Upload PDF" class="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 active:scale-95 text-white text-xs font-semibold shadow-sm transition">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span>PDF</span>
+        </label>
+        <input id="pdfFileInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+
+        <!-- Theme Switcher -->
+        <div class="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 surface" role="group" aria-label="Theme">
+          <button id="themeLightBtn" type="button" title="Light Theme" class="p-1.5 rounded-md bg-slate-200 text-slate-900">
+            <i data-lucide="sun" class="w-3 h-3"></i>
+          </button>
+          <button id="themeSepiaBtn" type="button" title="Sepia Theme" class="p-1.5 rounded-md text-amber-700">
+            <i data-lucide="coffee" class="w-3 h-3"></i>
+          </button>
+          <button id="themeDarkBtn" type="button" title="Dark Theme" class="p-1.5 rounded-md text-slate-500">
+            <i data-lucide="moon" class="w-3 h-3"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- App Viewport (3 Mobile Tabs: Read, Meaning, Wordbook) -->
+    <main class="flex-1 overflow-hidden relative flex flex-col">
+
+      <!-- TAB 1: READ SCREEN -->
+      <section id="readScreen" class="flex-1 flex flex-col overflow-hidden">
+        <!-- Compact Reader Sub-Toolbar -->
+        <div class="surface border-b px-3 py-1.5 flex items-center justify-between gap-1.5 text-xs shrink-0">
+          <!-- Mode Toggle -->
+          <div class="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5" role="group">
+            <button id="modePdfBtn" type="button" class="px-2 py-1 rounded-md text-[11px] font-medium transition text-slate-600 dark:text-slate-300">PDF</button>
+            <button id="modeTextBtn" type="button" class="px-2 py-1 rounded-md text-[11px] font-medium transition bg-indigo-600 text-white">Text</button>
+          </div>
+
+          <!-- Voice Preset Quick Selector -->
+          <select id="voicePresetSelect" aria-label="Voice Style" class="bg-transparent text-[11px] font-semibold border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 focus:outline-none max-w-[115px]">
+            <option value="lyra">Lyra (Warm)</option>
+            <option value="glow">Glow (Clear)</option>
+            <option value="koda">Koda (Deep)</option>
+            <option value="polaris">Polaris (Crisp)</option>
+          </select>
+
+          <!-- Page & Read Aloud -->
+          <div class="flex items-center gap-1">
+            <button id="prevPageBtn" type="button" title="Previous Page" class="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">
+              <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+            </button>
+            <span class="text-[11px] font-mono px-1"><span id="currentPageNum">1</span>/<span id="totalPagesNum">1</span></span>
+            <button id="nextPageBtn" type="button" title="Next Page" class="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40">
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Zoom & Read Page Bar -->
+        <div class="px-3 py-1.5 bg-indigo-500/5 border-b border-indigo-500/10 flex items-center justify-between gap-2 text-[11px] shrink-0">
+          <span class="text-slate-500 dark:text-slate-400 truncate">Tap any word for meaning &amp; audio</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <div id="zoomControls" class="hidden flex items-center gap-0.5">
+              <button id="zoomOutBtn" type="button" title="Zoom Out" class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700">
+                <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+              </button>
+              <span id="zoomLevelLabel" class="font-mono text-[10px] w-8 text-center">100%</span>
+              <button id="zoomInBtn" type="button" title="Zoom In" class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700">
+                <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <button id="readPageAloudBtn" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-600/10 text-indigo-600 dark:text-indigo-300 font-semibold">
+              <i data-lucide="volume-2" class="w-3 h-3"></i>
+              <span>Read Page</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Reading Area -->
+        <div id="dropZone" class="paper-surface flex-1 overflow-y-auto p-4 relative">
+          <div id="dragOverlay" class="hidden absolute inset-0 z-20 bg-indigo-600/10 border-2 border-dashed border-indigo-500 rounded-xl flex flex-col items-center justify-center backdrop-blur-[1px]">
+            <i data-lucide="file-up" class="w-10 h-10 text-indigo-600 mb-2"></i>
+            <p class="text-sm font-semibold text-indigo-700 dark:text-indigo-300">Drop PDF here</p>
+          </div>
+
+          <div id="pdfLoader" class="hidden py-16 flex flex-col items-center justify-center gap-3">
+            <div class="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+            <p class="text-xs font-medium text-slate-500">Loading PDF pages...</p>
+          </div>
+
+          <div id="pdfViewerContainer" class="flex flex-col items-center"></div>
+          <div id="textViewerContainer" class="hidden font-serif text-[16px] leading-[1.7] space-y-4 select-text pb-8"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: WORD MEANING SCREEN -->
+      <section id="lookupTabContent" class="hidden flex-1 overflow-y-auto p-4 space-y-4">
+        <form id="manualSearchForm" class="flex gap-2">
+          <input id="manualWordInput" type="text" placeholder="Search any English word..." class="flex-1 px-3 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-600 bg-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold active:scale-95 transition">
+            Check
+          </button>
+        </form>
+
+        <!-- Empty State -->
+        <div id="lookupEmptyState" class="py-10 text-center space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
+            <i data-lucide="languages" class="w-6 h-6"></i>
+          </div>
+          <div class="space-y-1 px-2">
+            <h3 class="text-sm font-semibold">Tap any word while reading</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">
+              English &amp; Hindi meaning, human audio pronunciation, aur examples yahan milenge.
+            </p>
+          </div>
+          <div class="pt-2 flex flex-wrap justify-center gap-1.5">
+            <button type="button" class="quick-sample-word px-3 py-1.5 rounded-full text-xs bg-slate-200/70 dark:bg-slate-800 font-medium">ephemeral</button>
+            <button type="button" class="quick-sample-word px-3 py-1.5 rounded-full text-xs bg-slate-200/70 dark:bg-slate-800 font-medium">ubiquitous</button>
+            <button type="button" class="quick-sample-word px-3 py-1.5 rounded-full text-xs bg-slate-200/70 dark:bg-slate-800 font-medium">pragmatic</button>
+          </div>
+        </div>
+
+        <!-- Loading -->
+        <div id="lookupLoadingState" class="hidden py-12 flex flex-col items-center justify-center gap-2">
+          <div class="w-7 h-7 border-3 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+          <p class="text-xs text-slate-500">Fetching meaning &amp; pronunciation...</p>
+        </div>
+
+        <!-- Result Card -->
+        <div id="lookupResultState" class="hidden space-y-3.5 pb-6">
+          <div class="p-3.5 rounded-2xl bg-indigo-500/5 border border-indigo-500/20 space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h2 id="resWord" class="text-2xl font-bold tracking-tight capitalize">Word</h2>
+                <div class="flex flex-wrap items-center gap-2 mt-1">
+                  <span id="resPhonetic" class="text-xs font-mono text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded">/.../</span>
+                  <span id="resEasyPronounce" class="text-xs text-slate-500 dark:text-slate-400"></span>
+                </div>
+              </div>
+              <button id="saveWordBtn" type="button" title="Save to Wordbook" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 active:scale-95 transition">
+                <i data-lucide="bookmark" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="speakNormalBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-indigo-600 active:scale-95 text-white text-xs font-semibold shadow-sm transition">
+                <i data-lucide="volume-2" class="w-4 h-4"></i>
+                <span>Pronounce</span>
+              </button>
+              <button id="speakSlowBtn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-xs font-semibold active:scale-95 transition">
+                <i data-lucide="turtle" class="w-4 h-4"></i>
+                <span>Slow</span>
+              </button>
+              <button id="playNativeAudioBtn" type="button" class="hidden inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+                <i data-lucide="headphones" class="w-4 h-4"></i>
+                <span>Audio</span>
+              </button>
+            </div>
+
+            <div class="pt-2 border-t border-indigo-500/15 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1.5">
+                <span id="audioSourceBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                  Human Audio Ready
+                </span>
+                <div id="voicePillGroup" class="flex flex-wrap gap-1">
+                  <button type="button" data-voice="lyra" class="voice-pill px-2 py-0.5 rounded-full text-[11px] font-semibold transition bg-indigo-600 text-white">Lyra</button>
+                  <button type="button" data-voice="glow" class="voice-pill px-2 py-0.5 rounded-full text-[11px] font-semibold transition bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">Glow</button>
+                  <button type="button" data-voice="koda" class="voice-pill px-2 py-0.5 rounded-full text-[11px] font-semibold transition bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">Koda</button>
+                  <button type="button" data-voice="polaris" class="voice-pill px-2 py-0.5 rounded-full text-[11px] font-semibold transition bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">Polaris</button>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <label for="systemVoiceSelect" class="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">Fallback Voice:</label>
+                <select id="systemVoiceSelect" class="flex-1 min-w-0 text-[11px] px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent focus:outline-none truncate">
+                  <option value="">Auto (All Voices / Best Natural)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div id="hindiMeaningBox" class="p-3 rounded-xl border border-amber-500/25 bg-amber-500/5">
+            <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-1">
+              <i data-lucide="languages" class="w-3.5 h-3.5"></i>
+              <span>Hindi Meaning</span>
+            </div>
+            <p id="resHindiMeaning" class="text-sm font-medium">Loading...</p>
+          </div>
+
+          <div id="resDefinitions" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: WORDBOOK SCREEN -->
+      <section id="wordbookTabContent" class="hidden flex-1 overflow-y-auto p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-500">Your saved vocabulary</span>
+          <button id="clearWordbookBtn" type="button" class="text-xs text-rose-500 font-semibold hidden">Clear All</button>
+        </div>
+        <div id="wordbookList" class="space-y-2.5 pb-6"></div>
+      </section>
+
+      <!-- Mobile Slide-Up Bottom Sheet for On-Spot Word Lookup -->
+      <div id="spotPopover" class="hidden absolute inset-x-0 bottom-0 z-40 surface border-t rounded-t-3xl shadow-[0_-12px_40px_rgba(0,0,0,0.18)] p-4 space-y-3 sheet-animate">
+        <div class="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto -mt-1 mb-1"></div>
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h4 id="popWord" class="text-lg font-bold capitalize truncate">word</h4>
+              <span id="popPos" class="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"></span>
+            </div>
+            <p id="popPhonetic" class="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5"></p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="popSpeakBtn" type="button" title="Listen Pronunciation" class="p-2.5 rounded-xl bg-indigo-600 active:scale-95 text-white transition">
+              <i data-lucide="volume-2" class="w-4 h-4"></i>
+            </button>
+            <button id="popSlowBtn" type="button" title="Listen Slowly" class="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold active:scale-95">
+              0.6x
+            </button>
+            <button id="popCloseBtn" type="button" title="Close" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="text-xs space-y-1.5">
+          <p id="popHindi" class="font-medium text-amber-700 dark:text-amber-300 bg-amber-500/10 px-2.5 py-1.5 rounded-lg hidden"></p>
+          <p id="popDefinition" class="text-slate-700 dark:text-slate-200 leading-relaxed text-sm"></p>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
+          <div class="flex items-center gap-2">
+            <button id="popSaveBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-xs font-semibold">
+              <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i>
+              <span>Save Word</span>
+            </button>
+            <button id="popVoiceCycleBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+              Voice: Lyra
+            </button>
+          </div>
+          <button id="popFullDetailsBtn" type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+            <span>Full Details</span>
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Mobile App Bottom Navigation Bar -->
+    <nav class="surface border-t grid grid-cols-3 shrink-0 z-30 pb-safe">
+      <button id="navReadBtn" type="button" class="py-2.5 flex flex-col items-center justify-center gap-0.5 text-indigo-600 dark:text-indigo-400 font-semibold">
+        <i data-lucide="book-open" class="w-5 h-5"></i>
+        <span class="text-[11px]">Read</span>
+      </button>
+      <button id="tabLookupBtn" type="button" class="py-2.5 flex flex-col items-center justify-center gap-0.5 text-slate-500 dark:text-slate-400 font-medium">
+        <i data-lucide="search" class="w-5 h-5"></i>
+        <span class="text-[11px]">Meaning</span>
+      </button>
+      <button id="tabWordbookBtn" type="button" class="py-2.5 flex flex-col items-center justify-center gap-0.5 text-slate-500 dark:text-slate-400 font-medium relative">
+        <div class="relative">
+          <i data-lucide="bookmark" class="w-5 h-5"></i>
+          <span id="wordbookCount" class="absolute -top-1 -right-2.5 px-1.5 py-0 rounded-full bg-indigo-600 text-white text-[9px] font-bold">0</span>
+        </div>
+        <span class="text-[11px]">My Wordbook</span>
+      </button>
+    </nav>
+
+    <!-- In-App Toast -->
+    <div id="toast" class="hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-medium shadow-lg whitespace-nowrap"></div>
+  </div>
+
+  <script>
+    (function () {
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      const SAMPLE_PAGES = [
+        [
+          "The Power of Curiosity and Lifelong Learning",
+          "In a rapidly evolving world, curiosity remains one of the most resilient traits a person can cultivate. Unlike ephemeral trends that fade within months, a genuine desire to understand how things work creates a lasting foundation for growth.",
+          "Technology has made information ubiquitous, yet true wisdom requires more than passive consumption. When readers approach complex texts with a pragmatic mindset, they transform unfamiliar vocabulary from an obstacle into an opportunity.",
+          "Every new word acts as a precision tool. Whether you encounter a meticulous argument in a research paper or an eloquent metaphor in classic literature, pausing to grasp its exact meaning and pronunciation sharpens your thinking."
+        ],
+        [
+          "Building an Effective Reading Habit",
+          "Many learners hesitate when they confront dense academic prose. Rather than skipping difficult terms, adopting an on-spot lookup strategy helps reinforce memory through immediate context.",
+          "Consider the concept of serendipity—discovering valuable insights while searching for something else. Reading deeply across diverse subjects invites this kind of fortunate discovery and challenges our existing paradigm.",
+          "Tap the PDF button at the top to upload any textbook, article, or story, and tap any word to hear how it is spoken and see its meaning immediately."
+        ]
+      ];
+
+      const LOCAL_FALLBACK_DICT = {
+        resilient: { phonetic: "/rɪˈzɪl.jənt/", easy: "ri-ZIL-yuhnt", hindi: "लचीला / कठिनाइयों से उबरने वाला", pos: "adjective", def: "Able to withstand or recover quickly from difficult conditions.", example: "She proved remarkably resilient after the setback.", synonyms: ["strong", "tough", "adaptable"] },
+        ephemeral: { phonetic: "/ɪˈfɛm.ər.əl/", easy: "ih-FEM-er-uhl", hindi: "क्षणभंगुर / थोड़े समय का", pos: "adjective", def: "Lasting for a very short time.", example: "Fashions are ephemeral, changing every season.", synonyms: ["transient", "fleeting", "brief"] },
+        ubiquitous: { phonetic: "/juːˈbɪk.wɪ.təs/", easy: "yoo-BIK-wi-tuhs", hindi: "सर्वव्यापी / हर जगह मौजूद", pos: "adjective", def: "Present, appearing, or found everywhere.", example: "Smartphones have become ubiquitous in modern life.", synonyms: ["omnipresent", "everywhere", "pervasive"] },
+        pragmatic: { phonetic: "/præɡˈmæt.ɪk/", easy: "prag-MAT-ik", hindi: "व्यावहारिक / यथार्थवादी", pos: "adjective", def: "Dealing with things sensibly and realistically in a way that is based on practical considerations.", example: "We need a pragmatic approach to solve this budget issue.", synonyms: ["practical", "realistic", "sensible"] },
+        meticulous: { phonetic: "/məˈtɪk.jʊ.ləs/", easy: "muh-TIK-yuh-luhs", hindi: "अति सावधान / बारीकी से करने वाला", pos: "adjective", def: "Showing great attention to detail; very careful and precise.", example: "He kept meticulous notes during every lecture.", synonyms: ["careful", "thorough", "precise"] },
+        eloquent: { phonetic: "/ˈɛl.ə.kwənt/", easy: "EL-uh-kwuhnt", hindi: "वाक्पटु / प्रभावशाली बोलने वाला", pos: "adjective", def: "Fluent or persuasive in speaking or writing.", example: "She delivered an eloquent speech on education.", synonyms: ["articulate", "expressive", "fluent"] },
+        serendipity: { phonetic: "/ˌsɛr.ənˈdɪp.ɪ.ti/", easy: "ser-uhn-DIP-i-tee", hindi: "सौभाग्य से मिली अच्छी चीज़", pos: "noun", def: "The occurrence and development of events by chance in a happy or beneficial way.", example: "Finding that rare book in a small shop was pure serendipity.", synonyms: ["fortune", "luck", "chance"] },
+        paradigm: { phonetic: "/ˈpær.ə.daɪm/", easy: "PAIR-uh-dym", hindi: "मिसाल / बुनियादी ढाँचा या सोच", pos: "noun", def: "A typical example or pattern of something; a model or framework.", example: "The invention created a new paradigm in communication.", synonyms: ["model", "pattern", "framework"] },
+        cultivate: { phonetic: "/ˈkʌl.tɪ.veɪt/", easy: "KUL-ti-vayt", hindi: "विकसित करना / बढ़ावा देना", pos: "verb", def: "Try to acquire or develop a quality, sentiment, or skill.", example: "Good readers cultivate curiosity every day.", synonyms: ["develop", "nurture", "foster"] },
+        confront: { phonetic: "/kənˈfrʌnt/", easy: "kuhn-FRUNT", hindi: "सामना करना", pos: "verb", def: "Meet face to face with hostile or argumentative intent, or deal with a difficult situation.", example: "It takes courage to confront your fears.", synonyms: ["face", "tackle", "challenge"] }
+      };
+
+      const VOICE_PRESETS = {
+        lyra: { label: 'Lyra', lang: 'en-US', pitch: 1.02, rateScale: 0.96, voiceHints: ['aria online', 'jenny online', 'ava online', 'samantha', 'google us english', 'aria', 'jenny', 'natural'] },
+        glow: { label: 'Glow', lang: 'en-US', pitch: 1.04, rateScale: 1.0, voiceHints: ['emma online', 'libby online', 'sonia online', 'google uk english female', 'karen', 'tessa', 'natural'] },
+        koda: { label: 'Koda', lang: 'en-US', pitch: 0.94, rateScale: 0.94, voiceHints: ['guy online', 'andrew online', 'brian online', 'ryan online', 'google uk english male', 'daniel', 'natural'] },
+        polaris: { label: 'Polaris', lang: 'en-US', pitch: 1.0, rateScale: 0.97, voiceHints: ['christopher online', 'steffan online', 'google uk english', 'serena', 'oliver', 'natural', 'enhanced'] }
+      };
+
+      const state = {
+        isSample: true,
+        pdfDoc: null,
+        totalPages: SAMPLE_PAGES.length,
+        currentPage: 1,
+        scale: 0.85,
+        viewMode: 'text',
+        activeScreen: 'read',
+        extractedPages: SAMPLE_PAGES.map(p => p.join('\n\n')),
+        currentWordData: null,
+        nativeAudioUrl: null,
+        voicePreset: 'lyra',
+        wordbook: []
+      };
+
+      try {
+        const saved = localStorage.getItem('lexiread_wordbook_v1');
+        if (saved) state.wordbook = JSON.parse(saved);
+        const savedVoice = localStorage.getItem('lexiread_voice_v1');
+        if (savedVoice && VOICE_PRESETS[savedVoice]) state.voicePreset = savedVoice;
+      } catch (e) {}
+
+      const el = {
+        pdfFileInput: document.getElementById('pdfFileInput'),
+        dropZone: document.getElementById('dropZone'),
+        dragOverlay: document.getElementById('dragOverlay'),
+        docTitle: document.getElementById('docTitle'),
+        sampleBadge: document.getElementById('sampleBadge'),
+        modePdfBtn: document.getElementById('modePdfBtn'),
+        modeTextBtn: document.getElementById('modeTextBtn'),
+        themeLightBtn: document.getElementById('themeLightBtn'),
+        themeSepiaBtn: document.getElementById('themeSepiaBtn'),
+        themeDarkBtn: document.getElementById('themeDarkBtn'),
+        prevPageBtn: document.getElementById('prevPageBtn'),
+        nextPageBtn: document.getElementById('nextPageBtn'),
+        currentPageNum: document.getElementById('currentPageNum'),
+        totalPagesNum: document.getElementById('totalPagesNum'),
+        zoomControls: document.getElementById('zoomControls'),
+        zoomOutBtn: document.getElementById('zoomOutBtn'),
+        zoomInBtn: document.getElementById('zoomInBtn'),
+        zoomLevelLabel: document.getElementById('zoomLevelLabel'),
+        pdfLoader: document.getElementById('pdfLoader'),
+        pdfViewerContainer: document.getElementById('pdfViewerContainer'),
+        textViewerContainer: document.getElementById('textViewerContainer'),
+        readPageAloudBtn: document.getElementById('readPageAloudBtn'),
+        readScreen: document.getElementById('readScreen'),
+        navReadBtn: document.getElementById('navReadBtn'),
+        tabLookupBtn: document.getElementById('tabLookupBtn'),
+        tabWordbookBtn: document.getElementById('tabWordbookBtn'),
+        wordbookCount: document.getElementById('wordbookCount'),
+        lookupTabContent: document.getElementById('lookupTabContent'),
+        wordbookTabContent: document.getElementById('wordbookTabContent'),
+        manualSearchForm: document.getElementById('manualSearchForm'),
+        manualWordInput: document.getElementById('manualWordInput'),
+        lookupEmptyState: document.getElementById('lookupEmptyState'),
+        lookupLoadingState: document.getElementById('lookupLoadingState'),
+        lookupResultState: document.getElementById('lookupResultState'),
+        resWord: document.getElementById('resWord'),
+        resPhonetic: document.getElementById('resPhonetic'),
+        resEasyPronounce: document.getElementById('resEasyPronounce'),
+        saveWordBtn: document.getElementById('saveWordBtn'),
+        speakNormalBtn: document.getElementById('speakNormalBtn'),
+        speakSlowBtn: document.getElementById('speakSlowBtn'),
+        playNativeAudioBtn: document.getElementById('playNativeAudioBtn'),
+        voicePresetSelect: document.getElementById('voicePresetSelect'),
+        voicePillGroup: document.getElementById('voicePillGroup'),
+        audioSourceBadge: document.getElementById('audioSourceBadge'),
+        systemVoiceSelect: document.getElementById('systemVoiceSelect'),
+        resHindiMeaning: document.getElementById('resHindiMeaning'),
+        resDefinitions: document.getElementById('resDefinitions'),
+        wordbookList: document.getElementById('wordbookList'),
+        clearWordbookBtn: document.getElementById('clearWordbookBtn'),
+        spotPopover: document.getElementById('spotPopover'),
+        popWord: document.getElementById('popWord'),
+        popPos: document.getElementById('popPos'),
+        popPhonetic: document.getElementById('popPhonetic'),
+        popHindi: document.getElementById('popHindi'),
+        popDefinition: document.getElementById('popDefinition'),
+        popSpeakBtn: document.getElementById('popSpeakBtn'),
+        popSlowBtn: document.getElementById('popSlowBtn'),
+        popCloseBtn: document.getElementById('popCloseBtn'),
+        popVoiceCycleBtn: document.getElementById('popVoiceCycleBtn'),
+        popSaveBtn: document.getElementById('popSaveBtn'),
+        popFullDetailsBtn: document.getElementById('popFullDetailsBtn'),
+        toast: document.getElementById('toast')
+      };
+
+      function showToast(msg) {
+        el.toast.textContent = msg;
+        el.toast.classList.remove('hidden');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => el.toast.classList.add('hidden'), 2400);
+      }
+
+      function switchMobileTab(tab) {
+        state.activeScreen = tab;
+        const map = [
+          { key: 'read', pane: el.readScreen, btn: el.navReadBtn },
+          { key: 'lookup', pane: el.lookupTabContent, btn: el.tabLookupBtn },
+          { key: 'wordbook', pane: el.wordbookTabContent, btn: el.tabWordbookBtn }
+        ];
+        map.forEach(item => {
+          const active = item.key === tab;
+          item.pane.classList.toggle('hidden', !active);
+          item.btn.classList.toggle('text-indigo-600', active);
+          item.btn.classList.toggle('dark:text-indigo-400', active);
+          item.btn.classList.toggle('font-semibold', active);
+          item.btn.classList.toggle('text-slate-500', !active);
+          item.btn.classList.toggle('dark:text-slate-400', !active);
+        });
+        if (tab !== 'read') el.spotPopover.classList.add('hidden');
+      }
+
+      function persistWordbook() {
+        try {
+          localStorage.setItem('lexiread_wordbook_v1', JSON.stringify(state.wordbook));
+        } catch (e) {}
+        renderWordbook();
+      }
+
+      function scoreHumanlikeness(voice) {
+        const n = voice.name.toLowerCase();
+        let score = 0;
+        if (n.includes('natural') || n.includes('neural')) score += 50;
+        if (n.includes('online')) score += 35;
+        if (n.includes('google')) score += 25;
+        if (n.includes('enhanced') || n.includes('premium') || n.includes('siri')) score += 25;
+        if (n.includes('espeak') || n.includes('compact') || n.includes('robot')) score -= 40;
+        if (!voice.localService) score += 10;
+        return score;
+      }
+
+      function populateSystemVoices() {
+        if (!el.systemVoiceSelect || !('speechSynthesis' in window)) return;
+        const allVoices = (window.speechSynthesis.getVoices() || [])
+          .slice()
+          .sort((a, b) => scoreHumanlikeness(b) - scoreHumanlikeness(a));
+        const current = el.systemVoiceSelect.value;
+        el.systemVoiceSelect.innerHTML = '<option value="">Auto (All Voices / Best Natural)</option>';
+        allVoices.forEach(v => {
+          const opt = document.createElement('option');
+          opt.value = v.name;
+          const cleanName = v.name.replace('Microsoft ', '').replace(' Online (Natural)', ' (Natural)');
+          opt.textContent = `[${v.lang}] ${cleanName}`;
+          el.systemVoiceSelect.appendChild(opt);
+        });
+        if (current) el.systemVoiceSelect.value = current;
+      }
+
+      function pickVoiceForPreset(presetKey) {
+        const allVoices = (window.speechSynthesis.getVoices() || [])
+          .slice()
+          .sort((a, b) => scoreHumanlikeness(b) - scoreHumanlikeness(a));
+        if (!allVoices.length) return null;
+        if (el.systemVoiceSelect && el.systemVoiceSelect.value) {
+          const manual = allVoices.find(v => v.name === el.systemVoiceSelect.value);
+          if (manual) return manual;
+        }
+        const preset = VOICE_PRESETS[presetKey] || VOICE_PRESETS.lyra;
+        const enVoices = allVoices.filter(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+        const pool = enVoices.length ? enVoices : allVoices;
+        for (const hint of preset.voiceHints) {
+          const match = pool.find(v => v.name.toLowerCase().includes(hint));
+          if (match) return match;
+        }
+        return pool[0];
+      }
+
+      function setVoicePreset(presetKey, preview = false) {
+        if (!VOICE_PRESETS[presetKey]) return;
+        state.voicePreset = presetKey;
+        try {
+          localStorage.setItem('lexiread_voice_v1', presetKey);
+        } catch (e) {}
+        if (el.voicePresetSelect) el.voicePresetSelect.value = presetKey;
+        if (el.popVoiceCycleBtn) el.popVoiceCycleBtn.textContent = `Voice: ${VOICE_PRESETS[presetKey].label}`;
+        document.querySelectorAll('.voice-pill').forEach(btn => {
+          const active = btn.dataset.voice === presetKey;
+          btn.classList.toggle('bg-indigo-600', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('bg-slate-200', !active);
+          btn.classList.toggle('dark:bg-slate-700', !active);
+          btn.classList.toggle('text-slate-700', !active);
+          btn.classList.toggle('dark:text-slate-200', !active);
+        });
+        if (preview) {
+          const sample = (state.currentWordData && state.currentWordData.word) || VOICE_PRESETS[presetKey].label;
+          speakText(sample, 1.0, false);
+          showToast(`Voice: ${VOICE_PRESETS[presetKey].label}`);
+        }
+      }
+
+      function speakText(text, rate = 1.0, preferHumanMp3 = true) {
+        const isCurrentWord = state.currentWordData && text.toLowerCase() === state.currentWordData.word.toLowerCase();
+        if (preferHumanMp3 && isCurrentWord && state.nativeAudioUrl) {
+          try {
+            const audio = new Audio(state.nativeAudioUrl);
+            audio.playbackRate = rate < 0.8 ? 0.72 : 1.0;
+            audio.preservesPitch = true;
+            audio.play().catch(() => speakWithSynthesis(text, rate));
+            return;
+          } catch (e) {}
+        }
+        speakWithSynthesis(text, rate);
+      }
+
+      function speakWithSynthesis(text, rate = 1.0) {
+        if (!('speechSynthesis' in window)) {
+          showToast('Speech not supported in this browser.');
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const preset = VOICE_PRESETS[state.voicePreset] || VOICE_PRESETS.lyra;
+        const utter = new SpeechSynthesisUtterance(text);
+        const chosen = pickVoiceForPreset(state.voicePreset);
+        utter.lang = (chosen && chosen.lang) || 'en-US';
+        utter.pitch = preset.pitch;
+        utter.rate = Math.max(0.5, Math.min(1.6, rate * preset.rateScale));
+        if (chosen) utter.voice = chosen;
+        window.speechSynthesis.speak(utter);
+      }
+
+      function extractCleanWord(raw) {
+        if (!raw) return '';
+        const cleaned = raw.trim().replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '');
+        if (!cleaned || cleaned.includes(' ') || cleaned.length > 35) return '';
+        return cleaned.toLowerCase();
+      }
+
+      async function lookupWord(word, showBottomSheet = false) {
+        const clean = extractCleanWord(word);
+        if (!clean) return;
+
+        document.querySelectorAll('.word-token.active-word').forEach(n => n.classList.remove('active-word'));
+        document.querySelectorAll(`.word-token[data-word="${clean}"]`).forEach(n => n.classList.add('active-word'));
+
+        el.lookupEmptyState.classList.add('hidden');
+        el.lookupResultState.classList.add('hidden');
+        el.lookupLoadingState.classList.remove('hidden');
+
+        if (showBottomSheet) {
+          el.popWord.textContent = clean;
+          el.popPos.textContent = '...';
+          el.popPhonetic.textContent = 'Looking up...';
+          el.popDefinition.textContent = 'Fetching meaning & pronunciation...';
+          el.popHindi.classList.add('hidden');
+          el.spotPopover.classList.remove('hidden');
+        }
+
+        let entryData = {
+          word: clean,
+          phonetic: '',
+          easy: '',
+          audioUrl: '',
+          hindi: '',
+          meanings: []
+        };
+
+        try {
+          const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`);
+          if (res.ok) {
+            const json = await res.json();
+            if (Array.isArray(json) && json[0]) {
+              const first = json[0];
+              entryData.phonetic = first.phonetic || (first.phonetics && first.phonetics.find(p => p.text)?.text) || '';
+              entryData.audioUrl = (first.phonetics && first.phonetics.find(p => p.audio)?.audio) || '';
+              entryData.meanings = (first.meanings || []).slice(0, 3).map(m => ({
+                pos: m.partOfSpeech,
+                defs: (m.definitions || []).slice(0, 2).map(d => ({
+                  definition: d.definition,
+                  example: d.example || ''
+                })),
+                synonyms: (m.synonyms || []).slice(0, 5)
+              }));
+            }
+          }
+        } catch (err) {}
+
+        if (entryData.meanings.length === 0 && LOCAL_FALLBACK_DICT[clean]) {
+          const fb = LOCAL_FALLBACK_DICT[clean];
+          entryData.phonetic = fb.phonetic;
+          entryData.easy = fb.easy;
+          entryData.hindi = fb.hindi;
+          entryData.meanings = [{
+            pos: fb.pos,
+            defs: [{ definition: fb.def, example: fb.example }],
+            synonyms: fb.synonyms
+          }];
+        }
+
+        if (!entryData.hindi) {
+          try {
+            const hiRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|hi`);
+            if (hiRes.ok) {
+              const hiJson = await hiRes.json();
+              if (hiJson && hiJson.responseData && hiJson.responseData.translatedText) {
+                const tr = hiJson.responseData.translatedText;
+                if (tr.toLowerCase() !== clean) entryData.hindi = tr;
+              }
+            }
+          } catch (err) {}
+        }
+
+        if (!entryData.phonetic) entryData.phonetic = `/${clean}/`;
+        if (!entryData.easy) entryData.easy = LOCAL_FALLBACK_DICT[clean]?.easy || '';
+
+        state.currentWordData = entryData;
+        state.nativeAudioUrl = entryData.audioUrl || null;
+
+        renderLookupResult(entryData);
+        if (showBottomSheet) renderPopoverResult(entryData);
+      }
+
+      function renderLookupResult(data) {
+        el.lookupLoadingState.classList.add('hidden');
+        el.lookupResultState.classList.remove('hidden');
+
+        el.resWord.textContent = data.word;
+        el.resPhonetic.textContent = data.phonetic;
+        el.resEasyPronounce.textContent = data.easy ? `Say: ${data.easy}` : '';
+
+        if (data.audioUrl) {
+          el.playNativeAudioBtn.classList.remove('hidden');
+          el.audioSourceBadge.textContent = 'Real Human Recording';
+          el.audioSourceBadge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+        } else {
+          el.playNativeAudioBtn.classList.add('hidden');
+          el.audioSourceBadge.textContent = 'Natural Browser Voice';
+          el.audioSourceBadge.className = 'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300';
+        }
+
+        el.resHindiMeaning.textContent = data.hindi || 'Hindi translation unavailable; see English meaning below.';
+
+        const isSaved = state.wordbook.some(w => w.word === data.word);
+        el.saveWordBtn.innerHTML = isSaved
+          ? '<i data-lucide="bookmark-check" class="w-4 h-4 text-indigo-600"></i>'
+          : '<i data-lucide="bookmark" class="w-4 h-4"></i>';
+
+        el.resDefinitions.innerHTML = '';
+        if (data.meanings.length === 0) {
+          el.resDefinitions.innerHTML = `
+            <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-500">
+              No dictionary definition found for "<strong>${escapeHtml(data.word)}</strong>", lekin aap upar <strong>Pronounce</strong> se sun sakte hain.
+            </div>
+          `;
+        } else {
+          data.meanings.forEach(m => {
+            const card = document.createElement('div');
+            card.className = 'p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-2';
+            const defsHtml = m.defs.map((d, idx) => `
+              <div class="space-y-1">
+                <p class="text-xs sm:text-sm leading-relaxed">${idx + 1}. ${escapeHtml(d.definition)}</p>
+                ${d.example ? `<p class="text-xs italic text-slate-500 dark:text-slate-400 pl-3 border-l-2 border-indigo-400">"${escapeHtml(d.example)}"</p>` : ''}
+              </div>
+            `).join('');
+            const synHtml = m.synonyms && m.synonyms.length
+              ? `<div class="flex flex-wrap items-center gap-1 pt-1">
+                   <span class="text-[10px] font-semibold text-slate-400 uppercase mr-1">Similar:</span>
+                   ${m.synonyms.map(s => `<button type="button" data-syn="${escapeHtml(s)}" class="syn-chip px-2 py-0.5 rounded-full text-[11px] bg-slate-100 dark:bg-slate-800">${escapeHtml(s)}</button>`).join('')}
+                 </div>`
+              : '';
+            card.innerHTML = `
+              <span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">${escapeHtml(m.pos || 'word')}</span>
+              ${defsHtml}
+              ${synHtml}
+            `;
+            el.resDefinitions.appendChild(card);
+          });
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderPopoverResult(data) {
+        el.popWord.textContent = data.word;
+        const firstMeaning = data.meanings[0];
+        el.popPos.textContent = firstMeaning ? firstMeaning.pos : 'vocab';
+        el.popPhonetic.textContent = data.easy ? `${data.phonetic} • ${data.easy}` : data.phonetic;
+
+        if (data.hindi) {
+          el.popHindi.textContent = `Hindi: ${data.hindi}`;
+          el.popHindi.classList.remove('hidden');
+        } else {
+          el.popHindi.classList.add('hidden');
+        }
+
+        el.popDefinition.textContent = (firstMeaning && firstMeaning.defs[0])
+          ? firstMeaning.defs[0].definition
+          : 'Tap speaker icon to hear pronunciation.';
+      }
+
+      function saveCurrentWord() {
+        const data = state.currentWordData;
+        if (!data) return;
+        const idx = state.wordbook.findIndex(w => w.word === data.word);
+        if (idx >= 0) {
+          state.wordbook.splice(idx, 1);
+          showToast(`Removed "${data.word}"`);
+        } else {
+          state.wordbook.unshift({
+            word: data.word,
+            phonetic: data.phonetic,
+            hindi: data.hindi,
+            def: data.meanings[0]?.defs[0]?.definition || ''
+          });
+          showToast(`Saved "${data.word}"`);
+        }
+        persistWordbook();
+        renderLookupResult(data);
+      }
+
+      function renderWordbook() {
+        const count = state.wordbook.length;
+        el.wordbookCount.textContent = count;
+        el.clearWordbookBtn.classList.toggle('hidden', count === 0);
+
+        if (count === 0) {
+          el.wordbookList.innerHTML = `<div class="py-10 text-center text-xs text-slate-500">Your Wordbook is empty. Tap words while reading and save them!</div>`;
+          return;
+        }
+
+        el.wordbookList.innerHTML = '';
+        state.wordbook.forEach(item => {
+          const row = document.createElement('div');
+          row.className = 'p-3 rounded-xl border border-slate-200 dark:border-slate-700 space-y-1.5';
+          row.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" class="wb-open text-left font-bold text-sm capitalize" data-word="${escapeHtml(item.word)}">
+                ${escapeHtml(item.word)} <span class="font-mono text-xs font-normal text-slate-400">${escapeHtml(item.phonetic || '')}</span>
+              </button>
+              <div class="flex items-center gap-1">
+                <button type="button" class="wb-speak p-2 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-300" data-word="${escapeHtml(item.word)}" title="Pronounce">
+                  <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" class="wb-del p-2 rounded-lg text-slate-400 hover:text-rose-500" data-word="${escapeHtml(item.word)}" title="Remove">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+            ${item.hindi ? `<p class="text-xs text-amber-700 dark:text-amber-300 font-medium">${escapeHtml(item.hindi)}</p>` : ''}
+            ${item.def ? `<p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">${escapeHtml(item.def)}</p>` : ''}
+          `;
+          el.wordbookList.appendChild(row);
+        });
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderTextMode() {
+        el.pdfViewerContainer.classList.add('hidden');
+        el.textViewerContainer.classList.remove('hidden');
+        el.zoomControls.classList.add('hidden');
+
+        const pageText = state.extractedPages[state.currentPage - 1] || 'No selectable text found on this page.';
+        const paragraphs = pageText.split(/\n{2,}|\r\n\r\n/).filter(p => p.trim());
+
+        el.textViewerContainer.innerHTML = '';
+        paragraphs.forEach((para, idx) => {
+          const pEl = document.createElement('p');
+          if (state.isSample && idx === 0 && state.currentPage === 1) {
+            pEl.className = 'text-xl font-bold font-sans tracking-tight pb-2 border-b border-slate-200 dark:border-slate-700';
+          }
+          const tokens = para.split(/([A-Za-z]+)/);
+          tokens.forEach(tok => {
+            if (/^[A-Za-z]{2,}$/.test(tok)) {
+              const span = document.createElement('span');
+              span.className = 'word-token';
+              span.dataset.word = tok.toLowerCase();
+              span.textContent = tok;
+              pEl.appendChild(span);
+            } else {
+              pEl.appendChild(document.createTextNode(tok));
+            }
+          });
+          el.textViewerContainer.appendChild(pEl);
+        });
+      }
+
+      async function renderPdfMode() {
+        if (state.isSample || !state.pdfDoc) {
+          renderTextMode();
+          state.viewMode = 'text';
+          return;
+        }
+        el.textViewerContainer.classList.add('hidden');
+        el.pdfViewerContainer.classList.remove('hidden');
+        el.zoomControls.classList.remove('hidden');
+        el.pdfViewerContainer.innerHTML = '';
+
+        try {
+          const page = await state.pdfDoc.getPage(state.currentPage);
+          const containerW = Math.max(280, (el.dropZone.clientWidth || 380) - 32);
+          const baseViewport = page.getViewport({ scale: 1.0 });
+          const fitScale = (containerW / baseViewport.width) * (state.scale / 0.85);
+          const viewport = page.getViewport({ scale: fitScale });
+
+          const wrapper = document.createElement('div');
+          wrapper.className = 'pdf-page-wrapper';
+          wrapper.style.width = `${viewport.width}px`;
+          wrapper.style.height = `${viewport.height}px`;
+
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          const dpr = window.devicePixelRatio || 1;
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.style.width = `${viewport.width}px`;
+          canvas.style.height = `${viewport.height}px`;
+          context.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          const textLayerDiv = document.createElement('div');
+          textLayerDiv.className = 'textLayer';
+          textLayerDiv.style.width = `${viewport.width}px`;
+          textLayerDiv.style.height = `${viewport.height}px`;
+          textLayerDiv.style.setProperty('--scale-factor', fitScale);
+
+          wrapper.appendChild(canvas);
+          wrapper.appendChild(textLayerDiv);
+          el.pdfViewerContainer.appendChild(wrapper);
+
+          await page.render({ canvasContext: context, viewport }).promise;
+          const textContent = await page.getTextContent();
+          pdfjsLib.renderTextLayer({
+            textContentSource: textContent,
+            container: textLayerDiv,
+            viewport: viewport,
+            textDivs: []
+          });
+        } catch (err) {
+          showToast('Could not render PDF page. Try Text Mode.');
+        }
+      }
+
+      function updatePaginationUI() {
+        el.currentPageNum.textContent = state.currentPage;
+        el.totalPagesNum.textContent = state.totalPages;
+        el.prevPageBtn.disabled = state.currentPage <= 1;
+        el.nextPageBtn.disabled = state.currentPage >= state.totalPages;
+        el.zoomLevelLabel.textContent = `${Math.round((state.scale / 0.85) * 100)}%`;
+      }
+
+      function renderCurrentPage() {
+        updatePaginationUI();
+        el.spotPopover.classList.add('hidden');
+        if (state.viewMode === 'pdf' && state.pdfDoc) {
+          renderPdfMode();
+        } else {
+          renderTextMode();
+        }
+      }
+
+      async function handlePdfFile(file) {
+        if (!file || (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf'))) {
+          showToast('Please select a valid .pdf file');
+          return;
+        }
+        el.pdfLoader.classList.remove('hidden');
+        el.pdfViewerContainer.innerHTML = '';
+        el.textViewerContainer.innerHTML = '';
+        switchMobileTab('read');
+
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          state.pdfDoc = pdf;
+          state.isSample = false;
+          state.totalPages = pdf.numPages;
+          state.currentPage = 1;
+          state.extractedPages = [];
+
+          for (let i = 1; i <= pdf.numPages; i++) {
+            const p = await pdf.getPage(i);
+            const tc = await p.getTextContent();
+            state.extractedPages.push(tc.items.map(it => it.str).join(' '));
+          }
+
+          el.docTitle.textContent = file.name;
+          el.sampleBadge.classList.add('hidden');
+          setViewMode('pdf');
+          showToast(`Loaded "${file.name}" (${pdf.numPages} pages)`);
+        } catch (err) {
+          showToast('Failed to read PDF.');
+        } finally {
+          el.pdfLoader.classList.add('hidden');
+        }
+      }
+
+      function setViewMode(mode) {
+        state.viewMode = mode;
+        if (mode === 'pdf') {
+          if (state.isSample) {
+            showToast('Upload a PDF for PDF View; Text active for sample.');
+            state.viewMode = 'text';
+            return;
+          }
+          el.modePdfBtn.classList.add('bg-indigo-600', 'text-white');
+          el.modePdfBtn.classList.remove('text-slate-600', 'dark:text-slate-300');
+          el.modeTextBtn.classList.remove('bg-indigo-600', 'text-white');
+          el.modeTextBtn.classList.add('text-slate-600', 'dark:text-slate-300');
+        } else {
+          el.modeTextBtn.classList.add('bg-indigo-600', 'text-white');
+          el.modeTextBtn.classList.remove('text-slate-600', 'dark:text-slate-300');
+          el.modePdfBtn.classList.remove('bg-indigo-600', 'text-white');
+          el.modePdfBtn.classList.add('text-slate-600', 'dark:text-slate-300');
+        }
+        renderCurrentPage();
+      }
+
+      function setTheme(theme) {
+        document.body.classList.remove('theme-sepia', 'theme-dark');
+        if (theme === 'sepia') document.body.classList.add('theme-sepia');
+        if (theme === 'dark') document.body.classList.add('theme-dark');
+      }
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      // Listeners
+      el.pdfFileInput.addEventListener('change', (e) => {
+        if (e.target.files[0]) handlePdfFile(e.target.files[0]);
+      });
+
+      el.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); el.dragOverlay.classList.remove('hidden'); });
+      el.dropZone.addEventListener('dragleave', () => { el.dragOverlay.classList.add('hidden'); });
+      el.dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        el.dragOverlay.classList.add('hidden');
+        if (e.dataTransfer.files[0]) handlePdfFile(e.dataTransfer.files[0]);
+      });
+
+      el.modePdfBtn.addEventListener('click', () => setViewMode('pdf'));
+      el.modeTextBtn.addEventListener('click', () => setViewMode('text'));
+      el.themeLightBtn.addEventListener('click', () => setTheme('light'));
+      el.themeSepiaBtn.addEventListener('click', () => setTheme('sepia'));
+      el.themeDarkBtn.addEventListener('click', () => setTheme('dark'));
+
+      el.prevPageBtn.addEventListener('click', () => { if (state.currentPage > 1) { state.currentPage--; renderCurrentPage(); } });
+      el.nextPageBtn.addEventListener('click', () => { if (state.currentPage < state.totalPages) { state.currentPage++; renderCurrentPage(); } });
+      el.zoomInBtn.addEventListener('click', () => { if (state.scale < 1.8) { state.scale = Math.round((state.scale + 0.15) * 100) / 100; renderCurrentPage(); } });
+      el.zoomOutBtn.addEventListener('click', () => { if (state.scale > 0.6) { state.scale = Math.round((state.scale - 0.15) * 100) / 100; renderCurrentPage(); } });
+
+      el.readPageAloudBtn.addEventListener('click', () => {
+        const txt = state.extractedPages[state.currentPage - 1];
+        if (!txt) return;
+        if (window.speechSynthesis && window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+          showToast('Stopped reading');
+        } else {
+          speakText(txt.slice(0, 3000), 0.95, false);
+          showToast('Reading page aloud');
+        }
+      });
+
+      el.textViewerContainer.addEventListener('click', (e) => {
+        const sel = window.getSelection();
+        if (sel && sel.toString().trim().length > 0) return;
+        const token = e.target.closest('.word-token');
+        if (token) lookupWord(token.dataset.word, true);
+      });
+
+      el.dropZone.addEventListener('mouseup', () => {
+        setTimeout(() => {
+          const sel = window.getSelection();
+          if (!sel || sel.isCollapsed) return;
+          const clean = extractCleanWord(sel.toString());
+          if (clean) lookupWord(clean, true);
+        }, 25);
+      });
+
+      el.popCloseBtn.addEventListener('click', () => el.spotPopover.classList.add('hidden'));
+      el.popSpeakBtn.addEventListener('click', () => { if (state.currentWordData) speakText(state.currentWordData.word, 1.0); });
+      el.popSlowBtn.addEventListener('click', () => { if (state.currentWordData) speakText(state.currentWordData.word, 0.65); });
+      el.popSaveBtn.addEventListener('click', saveCurrentWord);
+      el.popFullDetailsBtn.addEventListener('click', () => {
+        el.spotPopover.classList.add('hidden');
+        switchMobileTab('lookup');
+      });
+
+      el.navReadBtn.addEventListener('click', () => switchMobileTab('read'));
+      el.tabLookupBtn.addEventListener('click', () => switchMobileTab('lookup'));
+      el.tabWordbookBtn.addEventListener('click', () => switchMobileTab('wordbook'));
+
+      el.manualSearchForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (el.manualWordInput.value.trim()) lookupWord(el.manualWordInput.value, false);
+      });
+
+      document.querySelectorAll('.quick-sample-word').forEach(btn => {
+        btn.addEventListener('click', () => lookupWord(btn.textContent, false));
+      });
+
+      el.speakNormalBtn.addEventListener('click', () => { if (state.currentWordData) speakText(state.currentWordData.word, 1.0); });
+      el.speakSlowBtn.addEventListener('click', () => { if (state.currentWordData) speakText(state.currentWordData.word, 0.65); });
+      el.playNativeAudioBtn.addEventListener('click', () => {
+        if (state.nativeAudioUrl) new Audio(state.nativeAudioUrl).play().catch(() => speakText(state.currentWordData.word, 1.0));
+      });
+      el.saveWordBtn.addEventListener('click', saveCurrentWord);
+
+      el.resDefinitions.addEventListener('click', (e) => {
+        const synBtn = e.target.closest('.syn-chip');
+        if (synBtn) lookupWord(synBtn.dataset.syn, false);
+      });
+
+      el.wordbookList.addEventListener('click', (e) => {
+        const openBtn = e.target.closest('.wb-open');
+        if (openBtn) {
+          switchMobileTab('lookup');
+          lookupWord(openBtn.dataset.word, false);
+          return;
+        }
+        const speakBtn = e.target.closest('.wb-speak');
+        if (speakBtn) { speakText(speakBtn.dataset.word, 1.0); return; }
+        const delBtn = e.target.closest('.wb-del');
+        if (delBtn) {
+          const w = delBtn.dataset.word;
+          state.wordbook = state.wordbook.filter(item => item.word !== w);
+          persistWordbook();
+          if (state.currentWordData && state.currentWordData.word === w) renderLookupResult(state.currentWordData);
+        }
+      });
+
+      el.clearWordbookBtn.addEventListener('click', () => {
+        state.wordbook = [];
+        persistWordbook();
+        if (state.currentWordData) renderLookupResult(state.currentWordData);
+        showToast('Wordbook cleared');
+      });
+
+      if (el.voicePresetSelect) el.voicePresetSelect.addEventListener('change', (e) => setVoicePreset(e.target.value, true));
+      if (el.voicePillGroup) {
+        el.voicePillGroup.addEventListener('click', (e) => {
+          const btn = e.target.closest('.voice-pill');
+          if (btn) setVoicePreset(btn.dataset.voice, true);
+        });
+      }
+      if (el.popVoiceCycleBtn) {
+        el.popVoiceCycleBtn.addEventListener('click', () => {
+          const keys = Object.keys(VOICE_PRESETS);
+          const next = keys[(keys.indexOf(state.voicePreset) + 1) % keys.length];
+          setVoicePreset(next, true);
+        });
+      }
+
+      populateSystemVoices();
+      if ('speechSynthesis' in window && window.speechSynthesis.onvoiceschanged !== undefined) {
+        window.speechSynthesis.onvoiceschanged = () => {
+          populateSystemVoices();
+          pickVoiceForPreset(state.voicePreset);
+        };
+      }
+
+      setVoicePreset(state.voicePreset, false);
+      switchMobileTab('read');
+      renderCurrentPage();
+      renderWordbook();
+      if (window.lucide) lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>
